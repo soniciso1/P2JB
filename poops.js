@@ -3002,6 +3002,7 @@ export const PSYS = {
   // panicked in stage2 closing a pool that was never built correctly. Adding an entry
   // here must never remove one.
   CONNECT: 0x62,   // elfldr liveness probe (ps0_preflight)
+  BIND: 0x68,      // elfldr READINESS probe - see elfldrListening()
   GETPID: 0x14,
   SETUID: 0x17,
   GETUID: 0x18,
@@ -9312,7 +9313,42 @@ export function makePoopsEngine(X) {
     return sent;
   }
   /* Handed to the page so the static tile menu can call it without importing the module. */
+  /* Is elfldr accepting yet?
+
+     BIND, not connect. Connecting an empty client to elfldr and dropping it is the
+     probe this codebase explicitly refuses ("Match UMTX2's safe probe: do not connect
+     an empty client to elfldr"), and a wedged loader costs a reboot. bind() asks the
+     same question from outside: if 127.0.0.1:9021 is already owned, elfldr owns it,
+     and nothing is touched either way.
+
+     Returns true when the port is taken. A probe that cannot run returns false, so the
+     caller degrades to "not ready" rather than to a blind send. */
+  async function elfldrListening() {
+    let fd = -1;
+    try {
+      const sr = await sys(PSYS.SOCKET, K.AF_INET, K.SOCK_STREAM, 0);
+      if (sr.failed || sr.s32 < 0) return false;
+      fd = sr.s32;
+      track(fd);
+      const ar = await sys(PSYS.MMAP, i64(0, 0), PK.PAGE, PK.PROT_RW,
+                           PK.MAP_ANON_PRIVATE, -1, i64(0, 0));
+      if (ar.failed || isZero64(ar.raw)) return false;
+      const sa = ar.raw;
+      P.write4(sa, 0x3d230210);            // sin_len=16, AF_INET, sin_port=9021 BE
+      P.write4(sa.add32(4), 0x0100007f);   // 127.0.0.1
+      P.write4(sa.add32(8), 0);
+      P.write4(sa.add32(12), 0);
+      const br = await sys(PSYS.BIND, fd, sa, 16);
+      return !!(br.failed || br.s32 !== 0);   // bind refused => somebody owns 9021
+    } catch (e) {
+      return false;
+    } finally {
+      if (fd >= 0) { try { await sys(PSYS.CLOSE, fd); } catch (e) { } }
+    }
+  }
+
   try { window.__sendElfDirect = sendElfDirect; } catch (e) { }
+  try { window.__elfldrListening = elfldrListening; } catch (e) { }
 
   return {
     PK,

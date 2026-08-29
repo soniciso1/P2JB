@@ -75,6 +75,19 @@
   #reboot.on { display: block; }
   #reboot.fine { background: #0f2c17; border-color: #47c76a; color: #c9f6d6; }
 
+  /* OPERATOR NOTICES - static text, shown from page load, never touched by JS.
+     Deliberately TEXT ONLY: FAILS F40 was an <img> plus a CSS rule added to the
+     PAYLOAD MENU, which perturbed the heap groom and took the jailbreak 8/8 -> 0/3.
+     These sit at the top of the document beside #reboot/#danger, which are the same
+     shape, carry no images, no fonts and no new network fetches, and are NOT in the
+     body.quiet hide-list so they stay visible in the operator view. */
+  #okinfo  { font-size: 20px; font-weight: 700; padding: 12px 16px;
+             margin-bottom: 10px; border-radius: 6px; background: #10233a;
+             border: 3px solid #4d8fd6; color: #d6e8ff; white-space: pre-wrap; }
+  #nopower { font-size: 20px; font-weight: 700; padding: 12px 16px;
+             margin-bottom: 12px; border-radius: 6px; background: #3a3110;
+             border: 3px solid #e0c355; color: #ffefc2; white-space: pre-wrap; }
+
   #verdict { display: none; font-size: 26px; font-weight: 700; padding: 16px 18px;
              margin-bottom: 14px; border-radius: 8px; background: #101a26;
              border: 4px solid #6d7788; color: #dfe7f0; white-space: pre-wrap;
@@ -232,6 +245,45 @@
   /* Result state is colour only - never text inside this overlay. */
   #payloadMenu .payloadTile.sent   { outline:3px solid #47c76a; outline-offset:2px; }
   #payloadMenu .payloadTile.failed { outline:3px solid #e05561; outline-offset:2px; }
+  /* ---- PAYLOAD GRID: poopsploit's layout, PNG labels ---------------------------
+     poopsploit's #payloads-view shape - a header over a two-column grid of rounded
+     tiles - but every label is an IMAGE. Text was tried on 2026-08-26 and laid out
+     perfectly while painting no glyphs at all ("the boxes are there but invisible"),
+     on 12.00 retail and 12.70 devkit both. Images are what this browser renders, which
+     is why the page has used them from the start. */
+  /* poopsploit's ELF page is flat near-black behind grey buttons. p2jb's page is a
+     blue radial gradient (#18233a -> #0c111b -> #07090e), so the same #202125 tiles
+     read completely differently on it. Paint the page poopsploit-black while the grid
+     is open, and put it back when it is not - the class is only ever on for the menu. */
+  body.payload-grid-active { background:#0c0c0f !important; color:#fff; }
+  #payloadMenuGrid { display:none; width:1356px; max-width:96vw; margin:0 auto 24px;
+    box-sizing:border-box; }
+  #payloadMenuGrid.on { display:block; }
+  #payloadMenuGrid .payloadHeader { box-sizing:border-box; padding:.5rem;
+    text-align:center; }
+  #payloadMenuGrid .menuTitle { display:block; width:626px; height:56px;
+    max-width:100%; margin:0 auto 12px; }
+  #payloadMenuGrid .payloadGrid { display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    column-gap:2.5rem; row-gap:1rem; width:100%; padding:0 2rem 2rem 2rem;
+    box-sizing:border-box; align-content:start; }
+  /* The PNG *is* the button - poopsploit grey rounded rect with its title,
+     description and attribution baked in by tools/make_payload_buttons.py.
+     The tile is a transparent hit target or it draws a box behind the box. */
+  #payloadMenuGrid .payloadTile {
+    box-sizing:border-box; display:block; width:100%; margin:0; padding:0; border:0;
+    background:transparent; text-decoration:none !important; cursor:pointer;
+    border-radius:1.25rem; }
+  #payloadMenuGrid .payloadTile:hover,
+  #payloadMenuGrid .payloadTile:focus { outline:3px solid #fff; outline-offset:2px;
+    background:#2b2c31; }
+  #payloadMenuGrid .payloadTile img { display:block; width:626px;
+    height:104px; max-width:100%; margin:0 auto; }
+  #payloadMenuGrid .payloadTile.busy { opacity:.42; }
+  /* Result is colour only - there is no text anywhere in here to change. */
+  #payloadMenuGrid .payloadTile.sent   { outline:3px solid #47c76a; outline-offset:2px; }
+  #payloadMenuGrid .payloadTile.failed { outline:3px solid #e05561; outline-offset:2px; }
+
 </style>
 </head>
 <body class="quiet">
@@ -243,6 +295,12 @@
 <img data-gif="3.gif" src="3.gif" alt="" style="position:absolute;left:-9999px;top:0;width:1px;height:1px;opacity:0;">
 <h1>P2JB</h1>
 <div id="reboot"></div>
+<div id="okinfo">A 'system software error' at the END of the run is NORMAL - it is the
+console tearing down a socket this exploit deliberately left pointing at a live kernel
+object. Press OK. The payload / ELF page loads straight after you dismiss it.</div>
+<div id="nopower">DO NOT TURN THE CONSOLE OFF during the ~55 minute leak, or during the
+DRAINING and TOP-UP stage that follows it. The screen looks idle for a long time on
+purpose - that is normal. Wait until the payload menu appears.</div>
 <div id="verdict"></div>
 <div id="danger"></div>
 <div id="stage">idle</div>
@@ -250,12 +308,374 @@
 <div id="cfg"></div>
 <pre id="early"></pre>
 <pre id="scr"></pre>
+<!-- PAYLOAD GRID, poopsploit layout with PNG labels. Built by the inline script below at
+     PAGE LOAD - before rop.js, before main.js, before any exploit code. The overlay that
+     crashed this page was built AFTER the win instead, from inside the jailbroken
+     renderer. Artwork is referenced with data-src and only fetched when the menu opens,
+     so tile images never load during the heap groom. The legacy flat menu underneath
+     stays as a fallback. -->
+<!-- ===== poopsploit payload view, ported verbatim (see tools/port_poopsploit_view.py) - only reachable with ?textmenu=1 ===== -->
+<style>
+  #payloads-view {
+    display:grid !important; grid-template-rows:auto 1fr;
+    overflow:hidden; background:#0c0c0f; color:#fff;
+  }
+  #prompt-view {
+    display:flex; align-items:center; justify-content:center;
+    overflow:hidden; background:#0c0c0f; color:#fff;
+  }
+  .payloadHeader {
+    position:relative; box-sizing:border-box; min-height:112px;
+    padding:.5rem; text-align:center;
+  }
+  .payloadHeader h2 {
+    margin:.35rem 0; color:#fff; font-size:2rem; line-height:1.2;
+  }
+  .payloadEyebrow { color:#ccc; font-size:1rem; }
+  .payloadHeader p { margin:0; color:#ccc; font-size:.9rem; }
+  .homeLink {
+    position:absolute; top:.75rem; right:1rem; padding:.5rem 1rem;
+    border-radius:1rem; color:#fff; background:#202125;
+    text-decoration:none; font-size:1rem;
+  }
+  .homeLink:hover, .homeLink:focus {
+    outline:0; background:#a2a2a6; color:#202020;
+  }
+
+  #payloads-view .payloadGrid {
+    display:grid !important;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    grid-auto-rows:auto;
+    column-gap:2.5rem;
+    row-gap:1rem;
+    width:100%;
+    height:auto; min-height:0;
+    padding:0 2rem 2rem 2rem;
+    overflow-y:scroll;
+    overflow-x:hidden;
+    box-sizing:border-box;
+    align-content:start;
+  }
+  #payloads-view .btn {
+    display:inline-block;
+    box-sizing:border-box;
+    width:100%;
+    min-width:5rem;
+    margin:.2rem;
+    padding:1rem 2rem;
+    border:0;
+    border-radius:1.25rem;
+    background:#202125;
+    color:#fff;
+    cursor:pointer;
+    line-height:2.5rem;
+    text-align:center;
+    text-decoration:none;
+    font-size:1.3rem;
+  }
+  #payloads-view .btn:hover, #payloads-view .btn:focus {
+    outline:0;
+    background:#a2a2a6;
+    color:#202020;
+  }
+  .payload-btn-title {
+    display:block !important;
+    visibility:visible !important;
+    opacity:1 !important;
+    margin:0;
+    padding:0;
+    color:#fff !important;
+    -webkit-text-fill-color:#fff;
+    line-height:2.5rem;
+    font-size:1.3rem;
+    font-weight:bolder;
+  }
+  .payload-btn-description {
+    display:block !important;
+    visibility:visible !important;
+    opacity:1 !important;
+    max-width:100%;
+    margin:0;
+    padding:0;
+    overflow:hidden;
+    color:#ccc;
+    -webkit-text-fill-color:#ccc;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+    line-height:2rem;
+    font-size:1rem;
+  }
+  .btn:hover .payload-btn-description,
+  .btn:focus .payload-btn-description {
+    color:#444 !important; -webkit-text-fill-color:#444;
+  }
+  .payload-btn-info {
+    display:block !important;
+    visibility:visible !important;
+    opacity:1 !important;
+    margin:0;
+    padding:0;
+    overflow:hidden;
+    color:#999;
+    -webkit-text-fill-color:#999;
+    text-overflow:ellipsis;
+    line-height:1.5rem;
+    font-size:.9rem;
+    font-weight:normal;
+  }
+  .btn:hover .payload-btn-info,
+  .btn:focus .payload-btn-info {
+    color:#555 !important; -webkit-text-fill-color:#555;
+  }
+  #payloads-view .btn:hover .payload-btn-title,
+  #payloads-view .btn:focus .payload-btn-title {
+    color:#202020 !important; -webkit-text-fill-color:#202020;
+  }
+  #payloads-view .btn.busy { opacity:.45; pointer-events:none; }
+
+  #loaderPrompt {
+    display:block; width:70%; max-width:760px; margin:0; padding:2rem;
+    box-sizing:border-box;
+    text-align:center; color:#fff;
+  }
+  .promptBadge { display:none; }
+  #loaderPrompt h2 { margin:0; color:#fff; font-size:2rem; }
+  #loaderPrompt p { margin:10px auto 24px; max-width:470px; color:#ccc; font-size:1rem; }
+  .promptActions { display:block; text-align:center; }
+  .promptButton {
+    display:inline-block; box-sizing:border-box; width:50%; min-width:5rem;
+    margin:.2rem; padding:1rem 2rem; border:0; border-radius:1.25rem;
+    background:#202125; color:#fff; line-height:2.5rem;
+    text-decoration:none; font-size:1.3rem; font-weight:800;
+  }
+  .promptButton.secondary { padding:.5rem 2rem; font-size:1rem; }
+  .promptButton:hover, .promptButton:focus {
+    outline:0; background:#a2a2a6; color:#202020;
+  }
+  /* Hidden until asked for. poopsploit's own rule is `display:grid !important` because
+     its view switcher owns visibility; here the page toggles .on instead. */
+  #payloads-view:not(.on) { display:none !important; }
+  /* (the .on display rule lives with the safe-shape block below - grid was the
+     poopsploit scaffolding shape and does not apply here) */
+  /* THE THING THAT WAS ACTUALLY WRONG.
+     poopsploit's #payloads-view is `grid-template-rows: auto 1fr` and gets its height
+     from #main-content (height:100%) inside a 100vh body grid. Dropped into p2jb as a
+     plain body child it inherits NO height: the header row draws, the 1fr tile row
+     collapses to nothing, and .payloadGrid's `overflow-y:scroll` clips the tiles out of
+     existence - boxes present, contents invisible. Give the view its own height as a
+     full-screen overlay and every inner rule below works exactly as it does over there,
+     with no dependency on p2jb's body layout. */
+  /* SAFE SHAPE, 2026-08-27. The previous version showed this view by promoting a
+     hidden element to a position:fixed full-screen z-index:99999 layer AFTER the
+     jailbreak, and that killed the renderer on 12.00 retail - beacons stopped dead at
+     WIN-OVERLAY, the documented App Crash PID=0x55 reason=0x5 signature. Post-JB the
+     safe move is a PAINT change on an element that is already laid out, not a new
+     compositing layer: both menus that have ever worked here are plain in-flow blocks
+     toggled display:none -> block, and neither positions nor layers anything.
+     So this view is now the same shape. That also removes the height problem it had as
+     a plain body child: with display:block there is no `auto 1fr` row to collapse, and
+     the grid's own scroller is disabled so its height comes from its content. */
+  #payloads-view.on {
+    display:block !important; position:static; z-index:auto;
+    width:100%; max-width:1356px; height:auto; margin:0 auto 24px;
+    overflow:visible;
+    /* THE FONT, and this is the one concrete difference between the two pages.
+       poopsploit's tiles inherit `body.quiet { font-family:Arial,sans-serif }` - with the
+       generic fallback. p2jb's body.quiet declares bare `font-family: Arial` and the
+       ported rules never set a family of their own, so here the tiles asked for a family
+       the console may not have, with nothing to fall back to. This page's own notes blame
+       exactly that for zero-advance glyphs: "the PS5 browser lacks the families it asked
+       for". State it explicitly so the view inherits what it does over there. */
+    font-family:Arial, Helvetica, sans-serif; }
+  #payloads-view.on .btn,
+  #payloads-view.on .payload-btn-title,
+  #payloads-view.on .payload-btn-description,
+  #payloads-view.on .payload-btn-info,
+  #payloads-view.on .payloadHeader,
+  #payloads-view.on .payloadHeader h2 { font-family:Arial, Helvetica, sans-serif; }
+  #payloads-view.on .payloadGrid {
+    overflow:visible !important; overflow-y:visible !important; height:auto !important;
+    min-height:0; }
+
+</style>
+  <div id="payloads-view" class="app-view">
+    <div class="payloadHeader">
+      <h2 id="payloadViewTitle">P2JB Payloads (12.00-12.70)</h2>
+      <div class="payloadEyebrow" id="payloadNetworkStatus">Listening on console port 9021</div>
+      <p id="payloadProgress">Select a payload to send it to the ELF loader.</p>
+      <a class="homeLink" href="index.html">Home</a>
+    </div>
+    <div class="payloadGrid"></div>
+  </div>
+<script>
+/* SITE IDENTITY - the ONE place this site names itself.
+   The ELF page used to carry another project's name and firmware range because the view
+   was ported verbatim; filling the header from these two constants means a copied file
+   can never silently advertise the wrong thing again. build_p2jb_idle.py rewrites
+   SITE_NAME when it regenerates the idle pair. Nothing here depends on the host, so it
+   is correct served from a LAN box or from a static site. */
+var SITE_NAME = "P2JB";
+var SITE_FW   = "12.00-12.70";
+(function () {
+    try {
+        var h = document.getElementById("payloadViewTitle");
+        if (h) h.textContent = SITE_NAME + " Payloads (" + SITE_FW + ")";
+    } catch (e) { }
+    try { document.title = SITE_NAME; } catch (e) { }
+})();
+</script>
+<script>
+var POOPS_VIEW_PAYLOADS = [
+    { title: "etaHEN", description: "Homebrew enabler and payload host.", name: "etaHEN.elf", key: "etahen", info: "etaHEN.elf" },
+    { title: "ps5-kstuff", description: "Kernel support payload and FPKG enabler.", name: "kstuff.elf", key: "kstuff", info: "kstuff.elf - EchoStretch" },
+    { title: "ShadowMountPlus", description: "Mount and manage game images.", name: "shadowmountplus.elf", key: "shadowmountplus", info: "shadowmountplus.elf - Drakmor" },
+    { title: "Autoloader", description: "Runs a stored payload automatically.", name: "autoloader.elf", key: "autoloader", info: "autoloader.elf" },
+    { title: "ftpsrv", description: "FTP server. Runs on port 2121.", name: "ftpsrv-ps5.elf", key: "ftp", info: "ftpsrv-ps5.elf - john-tornblom" },
+    { title: "Payload Manager", description: "Payload management tools.", name: "pldmgr.elf", key: "plk", info: "pldmgr.elf" },
+    { title: "gdbsrv", description: "GDB server. Runs on port 2159.", name: "gdbsrv-ps5.elf", key: "gdb", info: "gdbsrv-ps5.elf - john-tornblom" },
+    { title: "klogsrv", description: "Kernel log server. Runs on port 3232.", name: "klogsrv-ps5.elf", key: "klog", info: "klogsrv-ps5.elf - john-tornblom" },
+    { title: "shsrv", description: "Telnet shell server. Runs on port 2323.", name: "shsrv-ps5.elf", key: "shell", info: "shsrv-ps5.elf - john-tornblom" },
+    { title: "websrv", description: "Homebrew web server. Runs on port 8080.", name: "websrv-ps5.elf", key: "web", info: "websrv-ps5.elf - john-tornblom" }
+];
+(function () {
+  const PAYLOADS = POOPS_VIEW_PAYLOADS;
+  function populatePayloadButtons() {
+      const host = document.getElementById("payloads-view");
+      if (!host) return;
+      const grid = host.getElementsByClassName("payloadGrid")[0];
+      if (!grid || grid.getElementsByClassName("payloadTile").length) return;
+  
+      for (let i = 0; i < PAYLOADS.length; ++i) {
+          const payload = PAYLOADS[i];
+          const button = document.createElement("a");
+          button.classList.add("payloadTile");
+          button.classList.add("btn");
+          button.tabIndex = 0;
+          button.setAttribute("data-name", payload.name);
+          button.setAttribute("data-key", payload.key);
+  
+          const title = document.createElement("p");
+          title.classList.add("payloadName");
+          title.classList.add("payload-btn-title");
+          title.textContent = payload.title;
+  
+          const description = document.createElement("p");
+          description.classList.add("payload-btn-description");
+          description.textContent = payload.description;
+  
+          const info = document.createElement("p");
+          info.classList.add("payloadStatus");
+          info.classList.add("payload-btn-info");
+          info.setAttribute("data-ready", payload.info);
+          info.textContent = payload.info.replace(" - ", " · ");
+  
+          button.appendChild(title);
+          button.appendChild(description);
+          button.appendChild(info);
+          grid.appendChild(button);
+      }
+  }
+  try { populatePayloadButtons(); } catch (e) { }
+})();
+</script>
+
+<script>
+/* GLYPH PROBE - runs at PARSE TIME, before rop.js, before any exploit code.
+   Why a Range and not a rect: a block box can measure its full width while painting
+   nothing. Zero-advance glyphs produce a correct-looking layout box and no ink, which is
+   the failure this page hit twice and which every box measurement I wrote sailed past.
+   A Range over the TEXT NODE measures glyph ADVANCE, so it tells "text is there" from
+   "text is invisible" - the one thing a getBoundingClientRect on the element cannot.
+   Why here: post-jailbreak the page must not be laying things out or promoting new
+   compositing layers - that killed the renderer on 12.00 at WIN-OVERLAY. At load it is
+   ordinary DOM work with no exploit state to disturb. Measured off-screen and hidden,
+   then put straight back, so nothing is visible either way. Fails closed: any throw and
+   __p2jbTextPaints stays false, which selects the PNG grid. */
+(function probeGlyphAdvance() {
+    var v = document.getElementById("payloads-view");
+    window.__p2jbGlyphAdvance = -1;
+    window.__p2jbTextPaints = false;
+    if (!v) return;
+    var t = v.getElementsByClassName("payload-btn-title")[0];
+    if (!t || !t.firstChild) return;
+    var cls = v.className, sty = v.getAttribute("style") || "";
+    var adv = 0, chars = (t.textContent || "").length;
+    try {
+        v.className = cls + " on";
+        v.setAttribute("style", sty
+            + ";position:absolute;left:-10000px;top:0;visibility:hidden;display:block");
+        var r = document.createRange();
+        r.selectNodeContents(t);
+        var b = r.getBoundingClientRect();
+        adv = b ? Math.round(b.width) : 0;
+    } catch (e) {
+        adv = 0;
+    }
+    try { v.className = cls; v.setAttribute("style", sty); } catch (e) { }
+    window.__p2jbGlyphAdvance = adv;
+    window.__p2jbGlyphChars = chars;
+    // 3px per character is far below any real font at this size and far above zero,
+    // so it separates the two states without pretending to be a precise metric.
+    window.__p2jbTextPaints = (chars > 0 && adv >= chars * 3);
+})();
+</script>
+
+<div id="payloadMenuGrid">
+  <div class="payloadHeader">
+    <img class="menuTitle" data-src="ui/hdr-payloads.png" alt="">
+  </div>
+  <div class="payloadGrid"></div>
+</div>
+
+<script>
+/* Payload tiles are built HERE, at parse time, and never again. Two properties matter:
+   the DOM exists before the exploit runs (poopsploit does the same and has never
+   reproduced p2jb's WIN-OVERLAY renderer crash), and this is a plain classic script -
+   the module scripts below are deferred, so nothing in the exploit chain can have
+   started yet. Click handlers are attached later, by showPayloadMenu(), because
+   sendPayload() lives in module scope. */
+var P2JB_IDLE_PAYLOADS = [
+    { title: "etaHEN", description: "Homebrew enabler and payload host.", name: "etaHEN.elf", key: "etahen", info: "etaHEN.elf" },
+    { title: "ps5-kstuff", description: "Kernel support payload and FPKG enabler.", name: "kstuff.elf", key: "kstuff", info: "kstuff.elf - EchoStretch" },
+    { title: "ShadowMountPlus", description: "Mount and manage game images.", name: "shadowmountplus.elf", key: "shadowmountplus", info: "shadowmountplus.elf - Drakmor" },
+    { title: "Autoloader", description: "Runs a stored payload automatically.", name: "autoloader.elf", key: "autoloader", info: "autoloader.elf" },
+    { title: "ftpsrv", description: "FTP server. Runs on port 2121.", name: "ftpsrv-ps5.elf", key: "ftp", info: "ftpsrv-ps5.elf - john-tornblom" },
+    { title: "Payload Manager", description: "Payload management tools.", name: "pldmgr.elf", key: "plk", info: "pldmgr.elf" },
+    { title: "gdbsrv", description: "GDB server. Runs on port 2159.", name: "gdbsrv-ps5.elf", key: "gdb", info: "gdbsrv-ps5.elf - john-tornblom" },
+    { title: "klogsrv", description: "Kernel log server. Runs on port 3232.", name: "klogsrv-ps5.elf", key: "klog", info: "klogsrv-ps5.elf - john-tornblom" },
+    { title: "shsrv", description: "Telnet shell server. Runs on port 2323.", name: "shsrv-ps5.elf", key: "shell", info: "shsrv-ps5.elf - john-tornblom" },
+    { title: "websrv", description: "Homebrew web server. Runs on port 8080.", name: "websrv-ps5.elf", key: "web", info: "websrv-ps5.elf - john-tornblom" }
+];
+(function buildPayloadTiles() {
+    var host = document.getElementById("payloadMenuGrid");
+    if (!host) return;
+    var grid = host.getElementsByClassName("payloadGrid")[0];
+    if (!grid || grid.getElementsByClassName("payloadTile").length) return;
+    for (var i = 0; i < P2JB_IDLE_PAYLOADS.length; ++i) {
+        var p = P2JB_IDLE_PAYLOADS[i];
+        var a = document.createElement("a");
+        a.className = "payloadTile";
+        a.setAttribute("href", "#");
+        a.tabIndex = 0;
+        a.setAttribute("data-name", p.name);
+        a.setAttribute("data-key", p.key);
+        var img = document.createElement("img");
+        // data-src, not src: showPayloadMenu swaps it in when the menu opens, so tile
+        // artwork is never fetched during the heap groom.
+        img.setAttribute("data-src", "ui/btn-" + p.key + "-default.png");
+        img.setAttribute("alt", "");
+        a.appendChild(img);
+        grid.appendChild(a);
+    }
+})();
+</script>
+
 <!-- Static payload menu, structure and artwork taken from the zecoxao reference
      (slopkit2/poops.html + slopkit2/ui/*.png). Paths are local: our ui/ sits beside this
      page, so no "../" prefix. Labels are IMAGES - the dynamically-built text overlay this
      replaces measured zero-width text (WIN-GEOM t1=0x27) and crashed the WebProcess. -->
 <div id="payloadMenu">
-  <img class="menuTitle" data-src="ui/payload-menu-title.png" alt="">
+  <img class="menuTitle" data-src="ui/hdr-payloads.png" alt="">
   <div class="payloadGrid">
     <a class="payloadTile" href="#" data-name="etaHEN.elf" data-key="etahen"><img data-src="ui/payload-etahen-default.png" alt=""></a>
     <a class="payloadTile" href="#" data-name="kstuff.elf" data-key="kstuff"><img data-src="ui/payload-kstuff-default.png" alt=""></a>
@@ -288,9 +708,8 @@ otherwise.</div>
      at ?v=77 while it was edited, and the console kept running the stale copy - the
      fix looked applied on disk and was invisible on hardware. rop.js/syscalls.js had
      NO ?v= at all, which is the same trap with no warning. -->
-<script src="rop.js?v=132"></script>
-<script src="main.js?v=132"></script>
-<script src="vlog.js?v=1"></script>
+<script src="rop.js?v=201"></script>
+<script src="main.js?v=201"></script>
 <script>window.offsetsReady = new Promise(function (res, rej) {
     var s = document.querySelector('script[src^="offsets/"]');
     if (!s) return rej(new Error("offsets script was never injected by main.js"));
@@ -301,21 +720,37 @@ otherwise.</div>
     });
 });
 </script>
-<script src="syscalls.js?v=132"></script>
+<script src="syscalls.js?v=201"></script>
 
-<script type="module">import { establishPrimitive, fakeCellReleased } from "./core.js?v=132";
-import { installWindowP, pairStatus } from "./mem.js?v=132";
+<script type="module">import { establishPrimitive, fakeCellReleased, CORE_INSTANCE } from "./core.js?v=201";
+import { installWindowP, pairStatus, MEM_SEES_CORE } from "./mem.js?v=201";
 import { int64 } from "./int64.js";
 import { BANNED, ERRNO, K, r32, r16, w32, hexBytes, coreList }
-    from "./poops.js?v=132";
+    from "./poops.js?v=201";
+
+// Fail LOUDLY on a module-version split. core.js keeps the entire primitive in
+// module-level `let`s; if this page and mem.js import different core.js URLs they get
+// separate copies, establishPrimitive() fills one and mem.js reads the other, and the
+// only symptom is "pair was NOT promoted / mem: bad numeric address NaN". That cost six
+// runs on retail 12.00 on 2026-08-27, because THIS page had no guard. Keep EVERY module
+// version in lockstep: the page, index.html AND the hardcoded core.js import in mem.js.
+// tools/site_check.py now fails offline when they disagree.
+if (CORE_INSTANCE !== MEM_SEES_CORE) {
+    const msg = "MODULE SPLIT: mem.js imported a different core.js than this page."
+        + " page=" + CORE_INSTANCE.url + "  mem.js=" + MEM_SEES_CORE.url
+        + " -- bump every module version together.";
+    try { window.syncMark && window.syncMark("MODULE-SPLIT", msg); } catch (e) {}
+    throw new Error(msg);
+}
+
 
 let PK = null, makePoopsEngine = null, buildLadder = null;
 
 async function loadPoopsModules() {
-    const lib = await import("./poops.js?v=132");
+    const lib = await import("./poops.js?v=201");
 
-    await import("./poops.js?v=132");
-    const st = await import("./poops.js?v=132");
+    await import("./poops.js?v=201");
+    const st = await import("./poops.js?v=201");
     PK = lib.PK;
     makePoopsEngine = lib.makePoopsEngine;
     buildLadder = st.buildLadder;
@@ -567,11 +1002,124 @@ function showWin() {
     if (window.__won) return;
     window.__won = true;
     try { syncMark("WIN-OVERLAY", "payload menu opening"); } catch (e) { }
+    /* RECORD THE WIN UNDER THE KEYS jbRead() ACTUALLY READS.
+       These used to be written as slopkit-p2jb:* while jbRead() reads JB_KEY /
+       JB_KEY_AT = slopkit-poops:*, so a jailbreak recorded itself where nothing looked.
+       Consequence, hit twice on 2026-08-27: relaunching after a successful jailbreak did
+       NOT take the "already jailbroken this session -> payload menu" shortcut, fell
+       through to the restore guard and dead-ended on "POWER-CYCLE it" - on a console that
+       was jailbroken with elfldr still listening. The durable "jailbroken N min ago"
+       banner never appeared either.
+       That shortcut is also the SAFER branch: it opens the payload menu and never touches
+       the exploit, whereas the guard just refuses. The guard stays for the case where we
+       genuinely do not know. Both spellings are written so an older cached page that still
+       reads the p2jb:* names keeps working. */
+    try { sessionStorage.setItem(JB_KEY, "1"); } catch (e) { }
+    try { localStorage.setItem(JB_KEY_AT, String(Date.now())); } catch (e) { }
     try { sessionStorage.setItem("slopkit-p2jb:jb", "1"); } catch (e) { }
     try { localStorage.setItem("slopkit-p2jb:jb-at", String(Date.now())); } catch (e) { }
+    /* HAND THE MENU TO A FRESH PAGE LOAD RATHER THAN BUILDING IT HERE.
+       Measured 2026-08-27 on the 12.70 devkit: the run jailbroke, WIN-MENU-HW arrived and
+       the page went silent. Minutes later the SAME menu, same build, same console opened
+       perfectly from a plain p2jb.html?payloads=1 load - WIN-MENU-SWEEP / -ART / -SHOWN
+       all fired, textPaints=1, and two payloads went out at ok=1. The markup is not the
+       problem; the renderer is. By this point it holds the entire exploit - hundreds of
+       sockets, the spray buffers, the JIT RWX mapping, the kexp thread and a DOM full of
+       run output - and opening a menu in it is the last straw.
+       ?payloads=1 is NOT armed (ARMED is go=1) and PAYLOADS_ONLY returns at the top of the
+       boot path, before the restore guard, straight into wkOnlySender - the exact sequence
+       the working run logged. The kernel-touched latch is deliberately NOT cleared, so the
+       guard still protects the armed path across this navigation. */
+    if (handOffToPayloadsPage()) return;
     try { showPayloadMenu(); } catch (e) {
         try { syncMark("WIN-MENU-ERR", String((e && e.message) || e).slice(0, 120)); } catch (e2) { }
     }
+}
+
+// Navigate to this same page in payloads-only mode. Returns true if the navigation was
+// issued, in which case the caller must not touch the DOM any further.
+function handOffToPayloadsPage() {
+    let url = "";
+    try {
+        /* HANDOFF DISABLED - the menu now opens in this page.
+           Keeping it would undo the whole point: a fresh document has no primitives, so
+           it must rebuild the WebKit heap base, and that rebuild is what dies. It also
+           cannot send at all with this loader - elfldr-ps5-1360.elf takes raw ELF bytes
+           over a socket (it has no ?uri= and no CORS header, verified in the binary), so
+           sending needs the chain that only THIS page still holds.
+           The function is kept, not deleted, so the history and the ?nohandoff=1 escape
+           stay readable - and so re-enabling it is one line if the in-place menu ever
+           regresses. */
+        return false;
+        /* eslint-disable no-unreachable */
+        const q = new URLSearchParams(location.search);
+        if (q.get("nohandoff") === "1") return false;
+        // ALREADY THE FRESH PAGE. wkOnlySender ends at showWin() too, so without this the
+        // payloads page hands off to itself and location.replace()s in a loop - observed
+        // on retail 12.00 at 04:49, WIN-HANDOFF repeating after WK-ONLY-SENDER-ready.
+        if (q.get("payloads") === "1") return false;
+        const v = q.get("v");
+        // Carry the cache-buster across so the fresh load cannot fall back to a stale
+        // cached copy of this page, and so it never needs bumping in two places.
+        // HAND OFF TO THE STANDALONE ELF PAGE, not back into this one.
+        // p2jb.html loads ~830 KB of exploit JS at script-load time; PAYLOADS_ONLY
+        // returns early inside boot(), far too late to avoid the parse and JIT cost.
+        // Measured on retail 12.00 2026-08-27: opening it on an already-jailbroken
+        // console killed the renderer 9 times in 44 loads, always between OFFSETS-READY
+        // and WEBKIT-BASE-HC - it was resolving the WebKit heap base only because
+        // sendElfDirect PUSHES the ELF with mmap + P.write4. elf.html is 7.4 KB, uses
+        // elfldr's HTTP ?uri= pull interface, and needs no primitives at all.
+        // It offers this page's ?payloads=1 sender as its own fallback, so the old path
+        // stays one click away if elfldr's HTTP listener is not up.
+        url = "elf.html" + (v ? "?v=" + encodeURIComponent(v) : "");
+    } catch (e) { return false; }
+    try {
+        // syncMark is synchronous, so this lands before the navigation tears the page down.
+        syncMark("WIN-HANDOFF", "jailbroken - handing the menu to a fresh load: " + url);
+    } catch (e) { }
+    try {
+        /* If the navigation does not take, build the menu in place after all rather than
+           leaving the user on a page that has already declared victory.
+           4s WAS A LAN-ONLY ASSUMPTION. Measured 2026-08-27 06:30 on a console reaching
+           this host over the internet: the server logged
+           `p2jb.html?payloads=1&v=161&from=jb -> 200 (146458 bytes)` and the fallback STILL
+           fired, because the request had completed but the new document had not yet taken
+           over the renderer. So the fallback built the menu inside the very renderer the
+           handoff exists to get out of, while the navigation was still landing.
+           Two guards now: a budget wide enough for a slow link, and cancellation the moment
+           the page actually starts going away. */
+        let fallbackTimer = 0;
+        const cancelFallback = function () {
+            if (fallbackTimer) { clearTimeout(fallbackTimer); fallbackTimer = 0; }
+        };
+        try {
+            window.addEventListener("pagehide", cancelFallback, true);
+            window.addEventListener("beforeunload", cancelFallback, true);
+            window.addEventListener("unload", cancelFallback, true);
+        } catch (e) { }
+        fallbackTimer = setTimeout(function () {
+            fallbackTimer = 0;
+            try { syncMark("WIN-HANDOFF-FALLBACK", "navigation did not take - in-page menu"); }
+            catch (e) { }
+            try { showPayloadMenu(); } catch (e) { }
+        }, 20000);
+        /* Drop the run log first. location.replace() loads the new document in the SAME
+           WebProcess, so for a moment both exist - and on 2026-08-27 a retail 12.00
+           renderer hit the system "not enough free memory" error during exactly this
+           transition (made far worse by the F25 loop stacking 11 reloads). A full run
+           writes thousands of lines into #scr, and it is the biggest thing this page
+           still owns that nothing downstream needs.
+           Deliberately NOT touched: fds, sockets, and every exploit global. Closing a
+           pool fd here would be a crfree on a cred that is already freed. */
+        try {
+            const scr = document.getElementById("scr");
+            if (scr) scr.textContent = "";
+            const early = document.getElementById("early");
+            if (early) early.textContent = "";
+        } catch (e) { }
+        location.replace(url);
+        return true;
+    } catch (e) { return false; }
 }
 
 // Show the static #payloadMenu, the way the zecoxao reference does it.
@@ -585,8 +1133,74 @@ function showWin() {
 // The reference avoids both by keeping the menu as STATIC markup toggled with a class, and
 // by using IMAGES for every label. Images have always rendered here; text has not.
 function showPayloadMenu() {
-    const menu = document.getElementById("payloadMenu");
-    if (!menu) { syncMark("WIN-MENU-ERR", "no #payloadMenu in document"); return; }
+    /* Prefer the poopsploit-shaped GRID menu; fall back to the original flat strip.
+       Both label their tiles with the same PNGs, so neither depends on text painting -
+       which this WebKit does not do inside this page (2026-08-26: the text grid laid
+       out at 626x128 with 562x40 labels and rendered no glyphs on either console). */
+    const gridMenu = document.getElementById("payloadMenuGrid");
+    const imgMenu = document.getElementById("payloadMenu");
+    /* ?textmenu=1 selects poopsploit's VERBATIM payload view - live text, its own CSS.
+       It is an experiment: the same shape written by hand painted no glyphs on 12.00 and
+       12.70, while poopsploit's own page renders text fine on those consoles, so this
+       tells us whether the difference was the rules or the page. Default stays the
+       rendered-PNG grid, which cannot fail that way. */
+    /* MENU CHOICE, decided by measurement rather than by my guesswork.
+       The glyph probe above ran at page load and knows whether text actually inks in
+       this page. If it does, poopsploit's ported view is used - it is now the same
+       in-flow shape as the menus that survive post-JB (no position:fixed, no z-index
+       layer; promoting a hidden element to a full-screen compositing layer is what
+       killed the renderer at WIN-OVERLAY on 12.00). If it does not, the rendered-PNG
+       grid is used, which needs no glyphs at all.
+       ?textmenu=1 / ?textmenu=0 and ?imgmenu=1 override the probe either way.
+       Anything unexpected leaves poopsView null, i.e. the PNG grid. */
+    let poopsView = null;
+    try {
+        const q = new URLSearchParams(location.search);
+        const forceText = q.get("textmenu");
+        const forceImg = q.get("imgmenu") === "1";
+        const paints = window.__p2jbTextPaints === true;
+        if (!forceImg && (forceText === "1" || (forceText !== "0" && paints)))
+            poopsView = document.getElementById("payloads-view");
+    } catch (e) { poopsView = null; }
+    if (poopsView && !poopsView.getElementsByClassName("payloadTile").length) poopsView = null;
+    const useText = !window.__payloadMenuFallback && (poopsView || gridMenu)
+        && (poopsView || gridMenu).getElementsByClassName("payloadTile").length > 0;
+    const menu = poopsView || (useText ? gridMenu : imgMenu);
+    if (!menu) { syncMark("WIN-MENU-ERR", "no payload menu in document"); return; }
+    /* LEAN MODE on the post-jailbreak load. from=jb means we got here through the handoff,
+       which swaps the DOCUMENT but not the WebProcess - so this page still runs in the
+       renderer that holds the whole exploit. Measured 2026-08-27 on retail 12.00 and devkit
+       12.70: the reveal lands (WIN-MENU-SHOWN) and then the page dies before WIN-MENU, and
+       the WIN-MENU beacon is the first thing after the reveal to force a full layout
+       (offsetHeight/offsetWidth on the grid, then getBoundingClientRect). The same page on a
+       RESPAWNED renderer sails through, so it is memory, not markup.
+       Those reads are diagnostics: the glyph probe already answered textPaints at page load
+       and chose the view, so skipping them here costs a beacon and buys the layout. */
+    /* ALSO LEAN WHEN THE MENU OPENS IN PLACE. ?from=jb only ever existed on the handoff
+       NAVIGATION, and the handoff is gone - the menu is built in the document that ran the
+       exploit. Gating lean on that parameter alone therefore disabled it on the ONE path
+       that needs it most, and left the post-jailbreak menu doing the full layout read the
+       comment above says kills the renderer.
+       Measured 2026-08-28, 12.70 devkit, run rmtclm03w: KEXP-JOIN joinRet=0x0 (elfldr
+       listening), then WIN-MENU-FREED / -SWEEP / -ART / -SHOWN all landed and the page
+       died before WIN-MENU - the identical boundary, and the identical cause, as the
+       handoff era. Every full-chain p2jb run in host-live.log ends at that beacon; the
+       only p2jb runs that ever delivered a payload were ?payloads=1 loads on a console
+       already jailbroken, i.e. a FRESH renderer.
+       showWin() sets __won and is reachable only from a win, so it is the honest test for
+       "this renderer is holding the exploit". A plain ?payloads=1 load leaves it undefined
+       and keeps the diagnostics, which is where they are safe and still worth having. */
+    let lean = false;
+    try {
+        lean = window.__won === true
+            || new URLSearchParams(location.search).get("from") === "jb";
+    } catch (e) { }
+    if (menu === imgMenu) { try { imgMenu.style.display = ""; } catch (e) { } }
+    try {
+        if (menu === gridMenu || menu === poopsView)
+            document.body.classList.add("payload-grid-active");
+        else document.body.classList.remove("payload-grid-active");
+    } catch (e) { }
     try { navEl.textContent = ""; navEl.style.display = "none"; } catch (e) { }
     // HIDE THE RUN UI. The menu is normal document flow, so on its own it just renders
     // BELOW the stage/verdict boxes - which is why the first run with it still showed the
@@ -595,6 +1209,41 @@ function showPayloadMenu() {
     // run UI with body.loader-ready CSS keyed to its own ids (#wrap, #scr, #nav); ours has
     // a different structure, so hide every body child except the menu instead - that cannot
     // miss an element we forgot to name.
+    /* RELEASE THE RENDERER, THEN SHOW THE MENU HERE.
+       The menu used to be handed to a fresh document because opening it in this page
+       killed the renderer: by the win this process holds the entire exploit - hundreds
+       of parked sockets, the spray buffers, the JIT RWX mapping, the joined kexp thread
+       AND a DOM holding every line of run output.
+       The fds and threads CANNOT be released: poops.js cleanup() refuses once
+       S.jailbroken, because waking the parked uioW racers after kernel writes panicked a
+       live kernel with "free of already freed object (Files)". That half is untouchable.
+       The DOM half is not. It is pure renderer memory with no kernel involvement, and
+       the sweep below only ever set display:none - which hides the nodes and frees
+       nothing. Emptying and REMOVING them is the difference between a renderer under
+       pressure and one that is not.
+       This is what umtx does: it never navigates after the win. send_buffer_to_port()
+       is raw SYS_SOCKET/SYS_CONNECT/SYS_WRITE on the chain that is already live, so the
+       page that won is the page that sends. Handing off to a fresh document forced that
+       document to rebuild the WebKit heap base from scratch, and THAT is the step that
+       was dying (always between OFFSETS-READY and WEBKIT-BASE-HC, 9 times in 44 loads).
+       Staying here removes the rebuild entirely. */
+    let freed = 0;
+    // Set BEFORE removing anything: the progress ticker fires every second and would
+    // otherwise re-create the banner and repaint #livestat straight back over the menu.
+    try { window.__P2JB_MENU_OPEN = true; } catch (e) { }
+    try {
+        const heavy = ["scr", "early", "rows", "wrap", "summary", "tally", "console",
+                       "livestat", "nokill", "oomnote"];
+        for (let i = 0; i < heavy.length; i++) {
+            const el = document.getElementById(heavy[i]);
+            if (!el) continue;
+            try { el.textContent = ""; } catch (e) { }
+            if (el.parentNode) { el.parentNode.removeChild(el); freed++; }
+        }
+    } catch (e) { }
+    try { syncMark("WIN-MENU-FREED", "run-output nodes removed=" + freed
+        + " - renderer pressure released before opening the menu in place"); } catch (e) { }
+
     let hidden = 0;
     try {
         const kids = document.body.children;
@@ -608,6 +1257,9 @@ function showPayloadMenu() {
         document.body.style.padding = "16px 0";
         window.scrollTo(0, 0);
     } catch (e) { }
+    // BISECT 1/3: the body-wide display:none sweep is done and survived.
+    try { syncMark("WIN-MENU-SWEEP", "hidRunUI=" + hidden + " - body sweep survived"); }
+    catch (e) { }
     // Images carry data-src and are only fetched when the menu opens, so the exploit's heap
     // groom is never disturbed by tile artwork loading mid-run.
     const swap = (el) => {
@@ -625,21 +1277,92 @@ function showPayloadMenu() {
             return false;
         };
     }
-    menu.className = "on";
-    if (tiles.length) { try { tiles[0].focus(); } catch (e) { } }
+    // BISECT 2/3: artwork src assigned and decoded without killing the renderer.
     try {
+        syncMark("WIN-MENU-ART", "tiles=" + tiles.length + " - data-src swap survived");
+    } catch (e) { }
+    menu.className = "on";
+    // BISECT 3/3: the menu is now VISIBLE. If beacons stop after WIN-MENU-ART but before
+    // this one, the reveal itself is the killer and the fix belongs in how the menu is
+    // shown (F5: a paint change, never a new compositing layer) - not in the artwork.
+    try { syncMark("WIN-MENU-SHOWN", "menu revealed - className=on"); } catch (e) { }
+    if (lean) {
+        try {
+            syncMark("WIN-MENU-LEAN", "post-JB load - skipping the geometry read"
+                + " (tiles=" + tiles.length + " textPaints="
+                + (window.__p2jbTextPaints ? 1 : 0) + ")");
+        } catch (e) { }
+    }
+    if (!lean) try {
         syncMark("WIN-MENU", "tiles=" + tiles.length
             + " menuH=" + menu.offsetHeight + "x" + menu.offsetWidth
             + " tile0=" + (tiles[0] ? tiles[0].offsetWidth + "x" + tiles[0].offsetHeight : "none")
             + " hidRunUI=" + hidden
             + " menuTop=" + Math.round(menu.getBoundingClientRect().top));
     } catch (e) { }
+    /* MEASURE. For image tiles this is a real check: artwork that failed to load
+       measures 0x0, and the grid then has nothing visible in it. (It could NOT catch
+       the text version's failure - those boxes measured perfectly and simply painted
+       no glyphs, which is why text is gone from here entirely.) */
+    if (useText && !lean) {
+        let bad = true;
+        try {
+            const t0 = tiles[0];
+            const r = t0 ? t0.getBoundingClientRect() : null;
+            const im = t0 ? t0.getElementsByTagName("img")[0] : null;
+            const ir = im ? im.getBoundingClientRect() : null;
+            // naturalWidth is the only honest 'did this decode' signal: the rect is
+            // still 0 while the PNG is in flight, which is what wrongly fell back to
+            // the flat menu on 2026-08-26.
+            const decoded = !im || im.naturalWidth > 0 || (ir && ir.width >= 8);
+            bad = !r || r.width < 8 || !decoded;
+            syncMark("WIN-MENU-VIEW", "kind=" + (poopsView ? "poopsploit-view" : "png-grid")
+                + " glyphAdvance=" + window.__p2jbGlyphAdvance
+                + "/" + window.__p2jbGlyphChars + "ch"
+                + " textPaints=" + (window.__p2jbTextPaints ? 1 : 0)
+                + " tiles=" + tiles.length
+                + " tile0=" + (r ? Math.round(r.width) + "x" + Math.round(r.height) : "none")
+                + " img0=" + (ir ? Math.round(ir.width) + "x" + Math.round(ir.height) : "none")
+                + " ok=" + (bad ? 0 : 1));
+        } catch (e) { bad = true; }
+        if (bad) {
+            window.__payloadMenuFallback = 1;
+            try { menu.className = ""; menu.style.display = "none"; } catch (e) { }
+            syncMark("WIN-MENU-FALLBACK", "grid artwork did not render - using the flat menu");
+            showPayloadMenu();
+            return;
+        }
+    }
+    /* FOCUS LAST, and only for looks. Focusing a tile forces a scroll and a repaint, and
+       on 2026-08-27 a retail 12.00 page went silent between WIN-MENU-SHOWN and WIN-MENU
+       with nothing but this call in between (the devkit, same build, sailed through to
+       WIN-MENU-VIEW). It used to sit before every measurement, so that death cost us the
+       geometry AND the glyph verdict for the whole run. Moved here: the menu is already
+       revealed and fully usable without focus, so if this is the killer it now costs
+       nothing but the highlight - and WIN-MENU-FOCUS says whether it survived. */
+    /* AND NOT AT ALL WHEN LEAN. focus() forces a scroll and a repaint, which is the same
+       forced synchronous layout the lean branch above just declined to do - skipping the
+       geometry read and then focusing would move the work, not remove it. The comment
+       above already records a retail 12.00 page dying with nothing but this call between
+       WIN-MENU-SHOWN and the next beacon.
+       On the post-jailbreak path the menu is revealed and fully clickable without it, so
+       under lean the last thing JS does is the WIN-MENU-LEAN beacon and the layout happens
+       on the compositor's own schedule. That also sharpens the next failure: if a run now
+       dies AFTER WIN-MENU-LEAN, JS finished and the death is in the async paint, which is
+       a different bug from this one. */
+    if (tiles.length && !lean) {
+        try { tiles[0].focus(); } catch (e) { }
+        try { syncMark("WIN-MENU-FOCUS", "tile focused - survived"); } catch (e) { }
+    }
 }
 
 function sendPayload(a) {
     const name = a.getAttribute("data-name");
-    if (!name || a.className.indexOf("busy") >= 0) return;
-    a.className = "payloadTile busy";
+    if (!name || a.classList.contains("busy")) return;
+    // classList, not className: poopsploit's tiles are "payloadTile btn" and a wholesale
+    // assignment drops btn, taking the button's background and padding with it.
+    a.classList.remove("sent", "failed");
+    a.classList.add("busy");
     flushMark("PAYLOAD-SEND", name);
     /* Feedback rules, learned the hard way:
      *   - NO text inside #payloadMenu. The dynamically-built text overlay this menu
@@ -666,18 +1389,43 @@ function sendPayload(a) {
     } catch (e) { }
     if (typeof window.__sendElfDirect === "function") {
         say("sending " + name + " directly...", "");
-        window.__sendElfDirect(name)
-            .then(function (bytes) {
-                a.className = "payloadTile sent";
-                say("sent " + name + " - " + bytes + " bytes -> console:9021 (direct)", "ok");
-                flushMark("PAYLOAD-RESULT", name + "-ok=1-bytes=" + bytes + "-via=direct");
-            })
-            .catch(function (e) {
-                const why = String((e && e.message) || e).slice(0, 80);
-                a.className = "payloadTile failed";
-                say(name + " FAILED: " + why + "  |  send it yourself:  nc <ps5-ip> 9021 < " + name, "bad");
-                flushMark("PAYLOAD-RESULT", name + "-FAILED-direct-" + why.slice(0, 50));
-            });
+        /* WAIT FOR elfldr, DO NOT ASSUME IT. kexp's join returning 0 is not the same
+           event as elfldr's listen() landing, and this menu also opens on the
+           ?payloads=1 path, where the console may never have been jailbroken at all.
+           Both end the same way: one "connect 127.0.0.1:9021: ret=-1" per tap, eight
+           times in a row on 2026-08-26. Poll the port with bind() - never an empty
+           connect, which wedges the loader - for up to 5 s, then say so in words. */
+        (async function () {
+            if (typeof window.__elfldrListening === "function") {
+                let up = false;
+                for (let i = 0; i < 25 && !up; ++i) {
+                    try { up = await window.__elfldrListening(); } catch (e) { up = false; }
+                    if (!up) await new Promise(function (r) { setTimeout(r, 200); });
+                }
+                flushMark("ELFLDR-READY", name + "-listening=" + (up ? 1 : 0));
+                if (!up) {
+                    a.classList.remove("busy", "sent");
+                a.classList.add("failed");
+                    say("elfldr is not listening on port 9021 - jailbreak first, then"
+                        + " send " + name, "bad");
+                    return;
+                }
+            }
+            return window.__sendElfDirect(name)
+                .then(function (bytes) {
+                    a.classList.remove("busy", "failed");
+                a.classList.add("sent");
+                    say("sent " + name + " - " + bytes + " bytes -> console:9021 (direct)", "ok");
+                    flushMark("PAYLOAD-RESULT", name + "-ok=1-bytes=" + bytes + "-via=direct");
+                })
+                .catch(function (e) {
+                    const why = String((e && e.message) || e).slice(0, 80);
+                    a.classList.remove("busy", "sent");
+                a.classList.add("failed");
+                    say(name + " FAILED: " + why + "  |  send it yourself:  nc <ps5-ip> 9021 < " + name, "bad");
+                    flushMark("PAYLOAD-RESULT", name + "-FAILED-direct-" + why.slice(0, 50));
+                });
+        })();
         return;
     }
     fetch("api/payload/" + encodeURIComponent(name), { method: "POST", body: "" })
@@ -692,13 +1440,15 @@ function sendPayload(a) {
         })
         .then(function (j) {
             if (!j || !j.ok) throw new Error((j && j.error) || "server reported failure");
-            a.className = "payloadTile sent";
+            a.classList.remove("busy", "failed");
+            a.classList.add("sent");
             say("sent " + name + " - " + j.bytes + " bytes -> " + (j.to || "console:9021"), "ok");
             flushMark("PAYLOAD-RESULT", name + "-ok=1-bytes=" + j.bytes);
         })
         .catch(function (e) {
             const why = String((e && e.message) || e).slice(0, 80);
-            a.className = "payloadTile failed";
+            a.classList.remove("busy", "sent");
+            a.classList.add("failed");
             say(name + " FAILED: " + why + "  |  send it yourself:  nc <ps5-ip> 9021 < " + name, "bad");
             flushMark("PAYLOAD-RESULT", name + "-FAILED-" + why.slice(0, 60));
         });
@@ -828,6 +1578,8 @@ window.liveStatus = (function () {
        clears itself without any extra bookkeeping). */
     var warnEl = null;
     function ensureWarn() {
+        // Same reason as render(): once the menu is up this must not resurrect itself.
+        if (window.__P2JB_MENU_OPEN) return warnEl;
         if (warnEl) return warnEl;
         warnEl = document.createElement("div");
         warnEl.id = "nokill";
@@ -842,6 +1594,31 @@ window.liveStatus = (function () {
         warnEl.appendChild(line2);
         var e = ensureEl();
         if (e && e.parentNode) e.parentNode.insertBefore(warnEl, e.nextSibling);
+
+        /* THE OOM IS EXPECTED - SAY SO BEFORE IT HAPPENS.
+           On 12.00 and 12.70 the console raises "Out of Memory" / "cannot load page" /
+           a system software error immediately after the jailbreak, when the payload page
+           loads. Dismissing it respawns the WebProcess and the ELF page then opens
+           normally - the jailbreak is NOT lost. Without this note that dialog reads as a
+           failure and people power-cycle a console that actually succeeded, throwing away
+           the whole hour. Yellow, directly under the red banner, up at the same time.
+           This element is a sibling of #nokill and a plain body child, so the menu's
+           hide-everything-except-the-menu sweep clears it with no extra bookkeeping. */
+        var oom = document.createElement("div");
+        oom.id = "oomnote";
+        oom.style.cssText =
+            "margin:8px 0;padding:10px 12px;border:2px solid #b38b00;border-radius:8px;"
+            + "background:#2a2410;color:#ffd24d;text-align:center;letter-spacing:.02em;"
+            + "font:700 15px/1.45 system-ui,-apple-system,Segoe UI,sans-serif";
+        oom.textContent = "AT THE END YOU MAY SEE \"Out of Memory\", \"Cannot load page\""
+            + " OR A SYSTEM SOFTWARE ERROR - THIS IS NORMAL";
+        var oomLine2 = document.createElement("div");
+        oomLine2.style.cssText =
+            "margin-top:4px;color:#e8d9a0;font:400 13px/1.4 system-ui,sans-serif";
+        oomLine2.textContent = "Just press OK / Next and the ELF payload page will open."
+            + " The jailbreak is not lost - do NOT power off.";
+        oom.appendChild(oomLine2);
+        if (warnEl.parentNode) warnEl.parentNode.insertBefore(oom, warnEl.nextSibling);
         return warnEl;
     }
     var WARN_FROM = ORDER.indexOf("drain");
@@ -849,6 +1626,23 @@ window.liveStatus = (function () {
     function render() {
         try {
             if (!el) return;
+            // MENU IS UP - STOP PAINTING. The run UI used to die with the page, because a
+            // jailbroken run navigated to a fresh document. It now opens the payload menu
+            // IN PLACE, so this 1 Hz ticker survives the handover: it kept repainting
+            // #livestat and ensureWarn() kept re-creating the red banner every second,
+            // leaving "step 7/7 race 5.80%" on screen with the menu underneath it and no
+            // ELF tiles visible. Observed on 12.70 devkit after a fully successful run -
+            // elfldr was loaded and the console jailbroken, purely a display fault.
+            if (window.__P2JB_MENU_OPEN) {
+                /* CANCEL, do not merely return. Returning leaves the interval firing once
+                   a second for the entire life of the menu, and every wakeup is a timer
+                   task on the main thread of a renderer that is holding the whole exploit
+                   - hundreds of parked fds, the spray buffers, the JIT RWX mapping - while
+                   ten PNG tiles are still decoding. Nothing downstream of the win wants
+                   this ticker again, so stop it. */
+                try { if (ticker) { clearInterval(ticker); ticker = null; } } catch (e) { }
+                return;
+            }
             try {
                 if (WARN_FROM >= 0 && ORDER.indexOf(key) >= WARN_FROM) ensureWarn();
             } catch (e) { }
@@ -1244,7 +2038,14 @@ function row(idx, entry, status, detail, notes) {
     return tr;
 }
 
-const CARRY_PARAMS = { payload: /^(1|dry)$/ };
+/* nohandoff rides along because the dev landing is NOT armed: its Jailbreak link has no
+   go=1, so the page renders the START gate and START is built as link("?trigger=netcontrol"),
+   an ABSOLUTE query string that REPLACES the current one. Without carrying it the
+   diagnostic button was inert on the dev site - you tapped it, tapped START, and the flag
+   was gone (2026-08-27: the devkit fetched ?go=1&trigger=netcontrol, no flag).
+   v (the cache-buster) is deliberately NOT carried: link() targets are same-document
+   navigations and the host serves by path, so a stale copy is not a risk here. */
+const CARRY_PARAMS = { payload: /^(1|dry)$/, nohandoff: /^1$/ };
 function carryParams(href) {
     const keep = [];
     for (const k of Object.keys(CARRY_PARAMS)) {
@@ -2084,10 +2885,10 @@ async function main() {
             });
             try {
                 if (!window.POOPS) throw new Error("window.POOPS not published by prepare()");
-                await loadScript("rop-worker.js?v=132");   // sync syscall executor (fireSync)
-                await loadScript("p2jb_lk.js?v=132");       // per-fw libkernel_web offsets for rop-worker
-                await loadScript("p2jb_poops.js?v=132");    // Y2JB adapter (sync syscall via rop-worker)
-                await loadScript("p2jb.js?v=132");          // exploit module (unchanged, sync)
+                await loadScript("rop-worker.js?v=201");   // sync syscall executor (fireSync)
+                await loadScript("p2jb_lk.js?v=201");       // per-fw libkernel_web offsets for rop-worker
+                await loadScript("p2jb_poops.js?v=201");    // Y2JB adapter (sync syscall via rop-worker)
+                await loadScript("p2jb.js?v=201");          // exploit module (unchanged, sync)
                 flushMark("P2JB-LOADED", "adapter+module on poopsploit primitives");
             } catch (e) {
                 /* This reported ONLY through flushMark. Served from a static host there is no
@@ -2321,6 +3122,34 @@ function lastRunText() {
             : (mins < 2880 ? Math.round(mins / 60) + " h ago" : Math.round(mins / 1440) + " days ago");
         stage("this console was jailbroken " + when + " (in another session) -- checking "
             + "whether elfldr is still up before deciding");
+    }
+    /* RESTORE GUARD. After a WebProcess crash the PS5 browser restores the last page,
+       and this page's URL carries ?go=1&auto=1 - so it re-arms and runs the whole chain
+       again, unattended, on a boot that has already walked cr_ref. Seen on 2026-08-26:
+       a run died at pool creation, the page came back by itself, and the second run
+       started a fresh 4.29e9 leak with KQCNT-START already at 4294041254.
+       stage0 sets p2jb:kernel-touched immediately before its first close. sessionStorage
+       survives the restore (same browsing session) and not a reboot, which is the exact
+       lifetime wanted. If it is ever cleared the guard fails open - no worse than before.
+       ?force=1 still overrides, deliberately. */
+    {
+        let touched = "";
+        try { touched = sessionStorage.getItem("p2jb:kernel-touched") || ""; } catch (e) { }
+        let nav = "";
+        try {
+            const nav0 = performance.getEntriesByType("navigation")[0];
+            nav = (nav0 && nav0.type) || "";
+        } catch (e) { }
+        if (nav) flushMark("NAV-TYPE", nav);
+        if (touched && ARMED && !FORCE_RUN) {
+            syncMark("RESTORE-GUARD", "refusing to re-arm - kernel-touched at " + touched
+                + " nav=" + nav + "; this boot already walked cr_ref");
+            stage("This console already ran the exploit on this boot, and the page came"
+                + " back on its own. Running again without a reboot is how a console"
+                + " panics. POWER-CYCLE it, then launch again.", "bad");
+            try { danger("REBOOT REQUIRED before another run"); } catch (e) { }
+            return;
+        }
     }
     if (ARMED) {
         // Host probe. NOTE: this exploit host answers unknown paths with index.html, so

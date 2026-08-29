@@ -1,3 +1,10 @@
+// MODULE IDENTITY. core.js holds the entire primitive in module-level `let`s -
+// rwBuffer / targetBuffer / fakeHost / carrierHomeVector. If mem.js imports a different
+// URL than the page does, establishPrimitive() fills one instance while mem.js reads the
+// other, and promotion dies as "mem: bad numeric address NaN" with nothing naming the
+// real cause. Export an object whose IDENTITY can be compared across importers.
+export const CORE_INSTANCE = { url: import.meta.url };
+
 // Sync-XHR tracepoints. Async beacons cannot locate a WebProcess fault (they arrive
 // out of order and the last one before the crash is never sent), so these are
 // deliberately synchronous - but each call BLOCKS. A static host has no log/ endpoint,

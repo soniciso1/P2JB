@@ -129,6 +129,175 @@ const IPPROTO_UDP = 17;
 const IPPROTO_IPV6 = 41;
 const IPV6_PKTINFO = 46;
 
+/* HARDPATH: firmwares with a hardware-proven full-chain run.
+ *
+ * Anything added to the SHARED path after a firmware's proving run is a change to code
+ * that firmware never executed when it worked. For a proven firmware that is a
+ * regression waiting to happen, and it has already cost us one: the 8s ROP-worker
+ * timeout below was added for 7.00 bring-up (13c7abe, 2026-08-21) and silently applied
+ * to 9.00-12.70, none of which had ever run with a bounded wait.
+ *
+ * Listed here = run the sequence the proving run ran. New instrumentation and new
+ * safety nets are opt-in for these until they have their own hardware evidence.
+ *
+ * STANDING RULE (operator, 2026-08-28): the second a 12.XX hardware run is guaranteed,
+ * hardpath it. Do not wait for a tidy moment. The cost of not doing it is already paid:
+ * 12.40 delivered four end-to-end runs and was still carried here as a "constant-identical
+ * twin" rather than as proven, and 12.20 sat in a credHoist=0 list until it panicked.
+ * `tools/hardpath_record.py` scans every beacon log and prints anything proven but not
+ * listed; `--check` exits non-zero so it can gate a publish.
+ *
+ * PROVEN = reached "=== p2jb complete ===" from its OWN jailbreak. ELFLDR-READY on an
+ * already-jailbroken console does NOT count - that is a fresh renderer that never ran the
+ * exploit, and scoring those as end-to-end has misled this project before.
+ *
+ * fw      proven                                              run          where / when
+ * 7.00    full chain -> elfldr, devkit                        -            WORKING.txt 08-21
+ * 9.05    full chain                                          -            WORKING.txt 08-17
+ * 12.00   full chain, retail                                  r52islk      10.0.0.106  08-28
+ * 12.00   full chain retail, FIRST RUN WITH credHoist=1        r7v97r6      10.0.0.106  08-28
+ *         joinRet=0x0, menu 10 tiles, "=== p2jb complete ===". This is the one that
+ *         matters: it proves the unconditional safety migration does NOT break 12.00,
+ *         which was the open question behind gating it per-firmware in the first place.
+ * 12.00   full chain retail, on the r9-corrected build v=153     r7ztug3      10.0.0.106  08-29
+ *         joinRet=0x0, 10 tiles. Regression check for the 7.00 gadget/offsets change:
+ *         editing the low-firmware offsets did not disturb 12.x.
+ * 12.70   full chain devkit, on the r9-corrected build v=154     rmtdt3zxn    10.0.0.219  08-29
+ *         joinRet=0x0, 11 tiles. Same regression check, other hw family.
+ * 12.00   full chain, devkit                                  rmt6itydg    10.0.0.219  08-24
+ * 12.40   full chain, menu 10 tiles                           rmsybl9w0    192.168.1.12  08-18
+ * 12.40   full chain, menu 10 tiles                           rmt8dvs47    93.193.57.238 08-25
+ * 12.40   full chain, menu 10 tiles                           rmtabw23o    217.234.97.69 08-26
+ * 12.40   full chain                                          rmtbbrb4t    217.234.97.69 08-28
+ * 12.60   full chain, menu 10 tiles                           rmsxuc894    192.168.1.12  08-18
+ * 12.70   full chain -> elfldr, devkit                        rmsxdbmmw    WORKING.txt 08-17
+ * 12.70   RETAIL full chain, menu in place, p2jb complete     rmtdlcdep    186.15.99.226 08-28
+ * 12.70   DEVKIT full chain, menu in place, p2jb complete     rmtdltalc    10.0.0.219  08-28
+ * 12.70   DEVKIT full chain, credHoist=1 build v=150           rmtdojo2f    10.0.0.219  08-28
+ *         joinRet=0x0, 11 tiles. Pairs with r7v97r6: BOTH hw families re-proven on the
+ *         unconditional-safety-net build, not just on the build that preceded it.
+ *         Both families, same flags (credHoist=1 kexpSched=0), same day, same build.
+ *
+ * 12.02   no end-to-end run on record. Reaches the menu; carried as a twin of 12.00.
+ * 12.20   NO end-to-end run on record anywhere in the logs - the only 12.20 run captured
+ *         (rmsxt1m6c, 192.168.1.12, 08-18) was a deliberate preflight-only stop with
+ *         skipleak=1. The operator reports 12.20 running on hardware; a run served from
+ *         GitHub Pages has nowhere to send beacons, so it would be invisible here. It is
+ *         hardpathed on the twin argument, NOT on evidence - if a 12.20 run ever reaches
+ *         this host, record it and delete this paragraph.
+ */
+const HARDPATH_FW = {
+    "7.00": 1, "9.05": 1,
+    "12.00": 1, "12.02": 1, "12.20": 1, "12.40": 1, "12.60": 1, "12.70": 1,
+};
+function isHardpath() {
+    try { return !!HARDPATH_FW[String(window.fw_str)]; } catch (e) { return false; }
+}
+
+// The rop_slave probe already had to go 4s -> 20s (93ea1b5) because this worker is
+// genuinely slow on a cold run, so 8s was never a safe ceiling for it either.
+const ROP_WAIT_MS = 20000;
+
+/* PER-FIRMWARE PROFILES - the generalisation of HARDPATH.
+ *
+ * HARDPATH above answers one question ("is this firmware proven?") and gates ONE
+ * behaviour, the rop-worker bound. Every other fix still landed in the SHARED path, so
+ * fixing 12.70 rewrote what 12.00 executes and vice versa. That is how 2026-08-28 went:
+ * three fixes for 12.70, and a 12.00 that had been delivering payloads stopped.
+ *
+ * This records, per firmware, WHICH behaviours its proving run actually executed.
+ *
+ *   - A new fix lands as a flag here, ON only for the firmware being fixed.
+ *   - A flag is NEVER flipped for an already-proven firmware without a fresh proving run
+ *     on that firmware's hardware. "It should be safe" is not evidence.
+ *   - A firmware NOT listed gets FW_DEFAULT: everything on. Nothing is proven there, so
+ *     there is nothing to regress and the safety nets are worth having.
+ *   - Every run beacons FW-PROFILE, so the log says which path it took. Without that,
+ *     a profile is just another silent difference between runs.
+ *
+ * Flags, and why each is gated rather than shared:
+ *   credHoist  secureCredsOffA() before the kexp spawn. WRITES kernel state on the
+ *              success path (fd f_cred, thread td_ucred, pins cred A), so it is not
+ *              inert and must not be forced onto a proven firmware.
+ *   kexpSched  drop to timeshare + widen affinity before scePthreadCreate. Changes the
+ *              scheduling the kexp thread inherits - success path, so gated.
+ *   staleGuard NOT listed deliberately: it only fires when ui_kqcnt is already in the
+ *              millions, which cannot happen on a fresh boot, so it can never alter a
+ *              run that was going to work. It stays unconditional.
+ *
+ * Proven configurations, with the evidence:
+ *   12.70 RETAIL  run on 186.15.99.226, 2026-08-28 20:35: jailbroke, KEXP-JOIN
+ *                 joinRet=0x0, menu 10 tiles in place, "=== p2jb complete ===",
+ *                 full post-jb migrate + pin + pipe_buffer NULL. credHoist=1 kexpSched=0.
+ *   12.70 DEVKIT  run on 10.0.0.219, 2026-08-28 20:37: same shape, 11 tiles (kstuff
+ *                 hidden), joinRet=0x0, "=== p2jb complete ===". credHoist=1 kexpSched=0.
+ *                 Retail and devkit proved the SAME flag set - one row serves both.
+ *   12.00         pooP2JB @ 0ded878, operator-confirmed end-to-end before 2026-08-28.
+ *
+ * CORRECTION 2026-08-28, and the reason credHoist is gone from this table.
+ * credHoist gated secureCredsOffA() - migrating fd f_cred and thread td_ucred off the
+ * freed cred A before the kexp spawn. I set it 0 for 12.00-12.60 on the reasoning "not
+ * in that firmware's proven configuration". That reasoning is valid for a BEHAVIOUR
+ * change and invalid for a SAFETY NET, and this is a safety net: without the migration
+ * a run that stalls at the join leaves every parked fd holding a freed cred, and the
+ * next fdescfree() walk panics the kernel (Fatal trap 12). PIN-EARLY alone does NOT
+ * cover it - it only sets cr_ref, and anything reallocating A's chunk later leaves
+ * crfree decrementing a non-ucred. The operator reported a 12.20 kernel panic, and
+ * 12.20 was in that list; 10.0.0.106 on 12.00 stalled at KEXP-JOIN-PRE in the same
+ * unprotected state minutes later.
+ * A safety net does not need per-firmware proof before it may run. It is idempotent
+ * (12.70 logs "nothing to migrate - all already on B" on the second call), it is
+ * independent of the kexp blob, and it costs a dead run nothing. It is unconditional
+ * now, and it must stay unconditional. ?fw_credHoist=0 still exists for deliberate
+ * single-console testing and is the only way to turn it off.
+ */
+/* credHoist is NOT in this table, deliberately - see the CORRECTION above.
+ * kexpSched defaults OFF: it is an untested hypothesis, and both 2026-08-28 successes
+ * ran with it off. An unlisted firmware gets the proven shape, not the experiment. */
+const FW_DEFAULT = { credHoist: true, kexpSched: false };
+const FW_PROFILE = {
+    "12.00": { kexpSched: false },
+    "12.02": { kexpSched: false },
+    "12.20": { kexpSched: false },
+    "12.40": { kexpSched: false },
+    "12.60": { kexpSched: false },
+    "12.70": { kexpSched: false },
+};
+function fwFlag(name) {
+    // ?fw_kexpSched=1 / =0 overrides, for deliberately testing one flag on one console.
+    try {
+        const m = new RegExp("[?&]fw_" + name + "=([01])", "i").exec(location.search);
+        if (m) return m[1] === "1";
+    } catch (e) { }
+    const p = FW_PROFILE[String(window.fw_str)];
+    const v = p ? p[name] : undefined;
+    return v === undefined ? !!FW_DEFAULT[name] : !!v;
+}
+window.fwFlag = fwFlag;
+/* Emit it once syncMark EXISTS. main.js is loaded at p2jb.html:286 but syncMark is not
+   defined until ~:933, so a plain `window.syncMark && ...` here silently emits nothing -
+   which it did, 0 beacons, on the first build that shipped this. The flags themselves were
+   fine (the gates read window.fwFlag from p2jb.js, which runs later); only the visibility
+   was missing, and a profile you cannot see in the log is worth very little. */
+(function emitFwProfile(tries) {
+    try {
+        if (window.syncMark) {
+            const _fl = Object.keys(FW_DEFAULT)
+                .map(function (k) { return k + "=" + (fwFlag(k) ? 1 : 0); }).join(" ");
+            // Stamp the hw family too. 12.70 is proven on BOTH retail and devkit and they
+            // share one row, so the log has to say which family a run actually was -
+            // otherwise "12.70 works" is ambiguous across two different consoles.
+            var _hw = "";
+            try { _hw = localStorage.getItem("p2jb:hw") || "unset(retail-landing)"; } catch (e) { _hw = "unreadable"; }
+            window.syncMark("FW-PROFILE", "fw=" + window.fw_str + " hw=" + _hw
+                + (FW_PROFILE[String(window.fw_str)] ? " (listed/proven)" : " (unlisted - defaults)")
+                + "  " + _fl);
+            return;
+        }
+    } catch (e) { return; }
+    if ((tries || 0) < 200) setTimeout(function () { emitFwProfile((tries || 0) + 1); }, 50);
+})(0);
+
 var __TRACE=(function(){try{return /(^|[?&])log=debug(&|$)/.test(location.search);}catch(e){return false;}})();
 function __rop(t){if(!__TRACE)return;try{var x=new XMLHttpRequest();
     x.open("GET","log/ROP-"+encodeURIComponent(String(t)).slice(0,180),false);x.send();}catch(e){}}
@@ -179,10 +348,12 @@ async function prepare(p) {
            __ps5NativeCtor before prepare() runs, so this branch is unreachable in
            practice - it has fired 0 times in 81 recorded runs.
 
-           It matters anyway: offsets/12.02 .. 12.70 carry
-               const OFFSET_wk_vtable_first_element = 0;  // needs a console
-           and subtracting 0 yields the raw first-vtable-entry pointer as if it were
-           the module base. Every gadget and syscall is then derived from a wrong
+           It matters anyway. The constant is no longer 0 on 12.02 .. 12.70 - all six
+           files now carry the vtable[0] derived from each firmware's libSceNKWebKit
+           (12.x = 0x01DD0A90), by a method that reproduces the shipped value on every
+           sub-9.00 file in both trees. This branch has still never run, so if the
+           constant were ever wrong, or back to 0, subtracting it yields something that
+           is not the module base. Every gadget and syscall is then derived from a wrong
            base and the page dies with no usable message. Refuse instead: a loud
            failure here is worth far more than a plausible wrong number. */
         if (!OFFSET_wk_vtable_first_element) {
@@ -362,6 +533,7 @@ async function prepare(p) {
 
         if (window.jb && window.jb.hot)
             jbmark("CHAIN-PRE-POST", "next=worker.postMessage(0)-rop-executes-now");
+        const hardpath = isHardpath();
         let p1 = await new Promise((resolve) => {
             let settled = false;
             worker.onmessage = function (e) {
@@ -369,13 +541,31 @@ async function prepare(p) {
                 settled = true;
                 resolve(1);
             }
-            // a hang and a fault look identical without this
-            setTimeout(function () {
-                if (settled) return;
-                settled = true;
-                __rop("ROP-TIMEOUT-worker-never-answered-8s");
-                resolve(-1);
-            }, 8000);
+            /* A hang and a fault look identical without a bound - but a bound is only
+             * worth having if timing out is treated as failure. It was not: the timeout
+             * resolved -1 and the only guard below is `p1 == 0`, so a slow worker sailed
+             * through and the run continued issuing syscalls down a chain whose worker
+             * had never answered. That is the wedge that cost 12.70 its first run.
+             *
+             * On a HARDPATH firmware there is no bound at all: wait on onmessage exactly
+             * as the proving run did. Everywhere else the bound is 20s and it THROWS.
+             *
+             * Safe to throw here: prepare() is pure userland. No kernel structure has
+             * been touched yet - the pipe pair is not poisoned until stage2
+             * (p2jb.js: kwrite_slow(S, S.master_pipe_data, pipe_overwrite, 24)), so at
+             * this point master.pipe_buffer.buffer is still its own pipe_map allocation
+             * and FreeBSD's pipeclose() -> pipe_free_kmem() unmaps exactly what it
+             * allocated. Aborting here cannot panic; continuing on a phantom -1 can,
+             * because it lets the sync executor fire syscalls while the hijacked worker
+             * stack is in an unknown state. */
+            if (!hardpath) {
+                setTimeout(function () {
+                    if (settled) return;
+                    settled = true;
+                    __rop("ROP-TIMEOUT-worker-never-answered-" + ROP_WAIT_MS + "ms");
+                    resolve(-1);
+                }, ROP_WAIT_MS);
+            }
             worker.postMessage(0);
         });
         if (window.jb && window.jb.hot)
