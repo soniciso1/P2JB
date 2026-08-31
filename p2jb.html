@@ -2888,7 +2888,7 @@ async function main() {
                 await loadScript("rop-worker.js?v=201");   // sync syscall executor (fireSync)
                 await loadScript("p2jb_lk.js?v=201");       // per-fw libkernel_web offsets for rop-worker
                 await loadScript("p2jb_poops.js?v=201");    // Y2JB adapter (sync syscall via rop-worker)
-                await loadScript("p2jb.js?v=201");          // exploit module (unchanged, sync)
+                await loadScript("p2jb.js?v=205");          // exploit module (unchanged, sync)
                 flushMark("P2JB-LOADED", "adapter+module on poopsploit primitives");
             } catch (e) {
                 /* This reported ONLY through flushMark. Served from a static host there is no

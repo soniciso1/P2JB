@@ -282,8 +282,21 @@
             "9.20": "9.05", "9.40": "9.05", "9.60": "9.05",
             "10.00": "10.00", "10.01": "10.00", "10.20": "10.00", "10.40": "10.00", "10.60": "10.00",
             "11.00": "11.00", "11.20": "11.00", "11.40": "11.00", "11.60": "11.00",
-            "12.00": "12.00", "12.02": "12.00", "12.20": "12.00", "12.40": "12.00",
-            "12.60": "12.00", "12.70": "12.00",
+            // NO 12.x ALIASES, DELIBERATELY. Every 12.x firmware has its own
+            // entry in FW_OFFSETS_P2JB above, so aliasing them to "12.00" only
+            // hid those entries: the alias was applied BEFORE the lookup, so
+            // FW_OFFSETS_P2JB["12.40"] was dead code that could be edited with
+            // no effect whatsoever. Worse, it made the throw below unreachable
+            // for 12.02/12.20/12.40/12.60/12.70 -- the exact firmwares its own
+            // comment says it exists to protect, because an aliased key always
+            // resolves.
+            //
+            // Removing them changes NOTHING today: all six 12.x entries were
+            // verified byte-for-byte against the decrypted kernels in
+            // I:\americana (retail) and I:\extracted (devkit) on 2026-08-31,
+            // identical VAs and identical reference counts in every build. It
+            // only means a FUTURE 12.x with different offsets is refused loudly
+            // instead of silently running 12.00's numbers and panicking.
         };
 
         function ensure_kernel_offset() {
@@ -3640,9 +3653,29 @@
                 const cr3_ok = cr3 !== 0n && (cr3 & 0xFFFn) === 0n && cr3 < 0x800000000n;
                 const dmap_ok = (dmap_base >> 48n) === 0xFFFFn && (dmap_base & 0xFFFn) === 0n;
                 if (!cr3_ok || !dmap_ok) {
-                    await ulog("stage_debug: pmap/dmap WRONG for FW " + FW_VERSION +
+                    // DO NOT BLAME THE OFFSET. DATA_BASE_KERNEL_PMAP_STORE is
+                    // verified correct for every 12.x, retail and devkit, by
+                    // three independent methods (raw disp32 scan, capstone,
+                    // Ghidra headless) against the decrypted kernels.
+                    //
+                    // The realistic cause is the cr3 bound above. A PS5 whose
+                    // kernel PML4 lands past 32 GiB physical fails
+                    // `cr3 < 0x800000000n` while being completely valid -- seen
+                    // on 12.40 with cr3=0x886011000 (34.09 GiB), where dmap_base
+                    // subtracted out to a clean 0xffff8dae00000000, which a
+                    // wrong pmap_store could not produce. The bound is left as
+                    // it is on purpose: raising it would ENABLE the four kernel
+                    // writes below on consoles that currently skip them and
+                    // complete fine, and that is a behaviour change that needs a
+                    // test run, not a guess.
+                    await ulog("stage_debug: pmap/dmap check failed for FW " + FW_VERSION +
                         " (cr3_ok=" + cr3_ok + " dmap_ok=" + dmap_ok +
-                        ") - DATA_BASE_KERNEL_PMAP_STORE likely incorrect; skipped");
+                        ") cr3=" + toHex(cr3) +
+                        " - debug menu skipped; the jailbreak is unaffected." +
+                        (dmap_ok && !cr3_ok
+                            ? " dmap_base is well formed, so the pmap_store offset is fine;" +
+                              " cr3 is simply above the 32 GiB sanity bound."
+                            : ""));
                     return;
                 }
                 kernel.addr.kernel_cr3 = cr3;
