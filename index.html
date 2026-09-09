@@ -44,11 +44,20 @@
 
   <div id="main-content">
     <div id="pre-jb-view" class="selected">
-      <!-- Query strings copied verbatim from the working poop2jb landing; do not
-           re-derive them. v=134 is that site's cache-buster and the console has no
-           address bar, so p2jb.html alone cannot be bumped. -->
+      <!-- ONLY ?v= HERE. p2jb.html bakes the canonical production run into RUN_QUERY
+           and treats any key other than v as a deliberate override, then refuses the
+           run outright if that override is not the exact canonical shape:
+             RUN_QUERY = go=1&auto=1&production=1&trigger=netcontrol&attempts=8&payload=1
+           This link used to spell out "go=1&auto=1&trigger=netcontrol&payload=1",
+           copied from the old poop2jb landing. That was written before production=1 and
+           attempts=8 joined PRODUCTION_QUERY, so exactQuery() saw 4 keys where it wanted
+           6 and every tap died at "Production run refused: noncanonical-production-
+           request" - armed, but nothing executed. Passing only the cache-buster lets
+           RUN_QUERY be the single source of truth, which is what P2JB-dev already does.
+           Do NOT re-spell the query here; bump v= instead (the console has no address
+           bar, so p2jb.html alone cannot be cache-busted). -->
       <a tabindex="0" class="btn fw-bold" id="run-jb"
-         href="p2jb.html?go=1&amp;auto=1&amp;trigger=netcontrol&amp;payload=1&amp;v=195">Jailbreak</a>
+         href="p2jb.html?v=195">Jailbreak</a>
       <!-- Straight to the ELF sender, skipping the exploit. p2jb.html checks
            ?payloads=1 before it checks ARMED, so this needs no go=1 and never
            re-runs the UAF on an already-patched kernel. -->
